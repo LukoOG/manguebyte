@@ -1,6 +1,6 @@
 [package]
 name = "manguebyte-window"
-description = "Platform windows for the Manguebyte user interface: child windows for plugin editors, application windows and their loop, file drops and file dialogs, with Win32, X11 (child windows) and headless backends."
+description = "Platform windows for the Manguebyte user interface: child windows for plugin editors, application windows and their loop, file drops and file dialogs, with Win32, X11 and headless backends."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

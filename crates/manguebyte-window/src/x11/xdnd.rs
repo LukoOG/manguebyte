@@ -195,7 +195,7 @@ impl X11Platform {
             }
             self.keep_drag(inner, top, drag);
         } else if message.type_ == atoms.XdndLeave {
-            self.drag_left(inner, top, drag);
+            self.drag_left(inner, drag);
         } else if message.type_ == atoms.XdndDrop {
             if drag.told {
                 self.dropped(inner, top, drag);
@@ -205,7 +205,7 @@ impl X11Platform {
             } else {
                 // A drop with no position before it was never anywhere.
                 self.send_finished(top, &drag, false);
-                self.forget(top, &drag);
+                self.forget(&drag);
             }
         } else {
             self.keep_drag(inner, top, drag);
@@ -216,11 +216,13 @@ impl X11Platform {
         let [source, flags, first, second, third] = data;
         // An enter with no leave before it: the old drag is over.
         if let Some(old) = self.take_drag(top, |_| true) {
-            self.drag_left(inner, top, old);
+            self.drag_left(inner, old);
         }
         let version = flags >> 24;
         let Some(window) = self.id() else { return };
-        if version < OLDEST || source == NONE || source == window || source == top.root {
+        // Not a root either, whose events this connection selects.
+        let ours = [window, top.root, self.resources_root];
+        if version < OLDEST || source == NONE || ours.contains(&source) {
             return;
         }
         let atoms = &top.clipboard.atoms;
@@ -413,15 +415,15 @@ impl X11Platform {
             inner.drag(RawDrag::Leave)
         };
         self.send_finished(top, &drag, drag.taken && answer == Handled::Yes);
-        self.forget(top, &drag);
+        self.forget(&drag);
     }
 
     /// The drag left the window, or its source is gone.
-    fn drag_left(&self, inner: &Inner, top: &TopLevel, drag: Drag) {
+    fn drag_left(&self, inner: &Inner, drag: Drag) {
         if drag.told {
             inner.drag(RawDrag::Leave);
         }
-        self.forget(top, &drag);
+        self.forget(&drag);
     }
 
     /// The window `gone` was destroyed: if it is the drag's source, the
@@ -453,7 +455,7 @@ impl X11Platform {
     }
 
     /// Stops listening to the source.
-    fn forget(&self, _top: &TopLevel, drag: &Drag) {
+    fn forget(&self, drag: &Drag) {
         let none = ChangeWindowAttributesAux::new().event_mask(EventMask::NO_EVENT);
         let _ = self.connection.change_window_attributes(drag.source, &none);
         let _ = self.connection.flush();

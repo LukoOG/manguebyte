@@ -457,7 +457,9 @@ impl Drop for Running<'_> {
 /// application initialises OLE for its thread when it is made (drops and
 /// the file dialogs need it) and uninitialises it when the application and
 /// all its windows are gone; it never posts `WM_QUIT`, so a loop outside it
-/// is not ended by it.
+/// is not ended by it. On Linux it connects to the X server `DISPLAY` names
+/// and owns the clipboard through that connection, so what its windows
+/// copied is gone with it; the X11 backend has no file dialogs yet.
 ///
 /// A headless application ([`App::headless`]) makes headless windows and
 /// runs a loop of steps a test posts ([`HeadlessApp::post`]) in place of
@@ -620,7 +622,10 @@ impl App {
     ///
     /// On Win32 this is the thread's message loop (`GetMessageW`,
     /// `TranslateMessage`, `DispatchMessageW`): every window of the
-    /// thread, the application's or not, gets its messages through it. A
+    /// thread, the application's or not, gets its messages through it. On
+    /// X11 it waits with `poll` on the connections of the application's
+    /// windows and of its clipboard, and on their timers: no other window of
+    /// the thread, and nothing of another application, is served by it. A
     /// headless application runs the steps a test posted, in order, and
     /// returns [`RunEnd::Idle`] when there are no more.
     ///
@@ -688,12 +693,14 @@ impl App {
     /// 10 ms.
     ///
     /// Ticks come while the thread takes messages: while [`run`](Self::run)
-    /// runs, and inside the loops a call made from it runs, such as a file
-    /// dialog's or the system's while the person moves a window. A tick
+    /// runs, and on Win32 inside the loops a call made from it runs, such as
+    /// a file dialog's or the system's while the person moves a window. On
+    /// X11 none comes while a call on the thread runs, a wait for another
+    /// program's clipboard included. A tick
     /// that comes while the timer's own call still runs (from a loop inside
     /// it) is dropped, and late ticks are not made up. A call may set or
-    /// kill its own timer or any other. On Win32 a call that panics is
-    /// caught there, and its timer killed.
+    /// kill its own timer or any other. On Win32 and X11 a call that panics
+    /// is caught there, and its timer killed.
     ///
     /// The call is given the application, so it need not keep a clone of
     /// it: one would keep the application alive through its own timer.

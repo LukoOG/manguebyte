@@ -140,8 +140,10 @@ macro_rules! window_methods {
         /// Starts or restarts the timer `id`, firing about every
         /// `period_ms` milliseconds as [`Event::Timer`] until it is killed
         /// or the window goes. Win32 fires no faster than every 10 ms. An
-        /// X11 window's timers are its host's, which may fire more slowly
-        /// than asked and, where it offers none, refuses them.
+        /// X11 child window's timers are its host's, which may fire more
+        /// slowly than asked and, where it offers none, refuses them; an
+        /// X11 application window's tick while [`App::run`](crate::App::run)
+        /// runs.
         ///
         /// # Errors
         ///
@@ -337,7 +339,8 @@ macro_rules! window_methods {
         /// [`AppWindowOptions::with_file_drops`](crate::AppWindowOptions::with_file_drops))
         /// and the system took it as a drop target. On Win32 that needs OLE
         /// initialised on the thread, which an [`App`](crate::App) does for
-        /// its own and a child window never does for a host's.
+        /// its own and a child window never does for a host's. On X11 only
+        /// application windows take drops yet.
         pub fn accepts_drops(&self) -> bool {
             self.inner().drops.get()
         }
@@ -468,6 +471,7 @@ impl WindowOptions {
     /// OLE initialised on the thread. A child window never initialises it
     /// itself, because the thread is the host's: where the host has not,
     /// the window takes no drops, and [`Window::accepts_drops`] says so.
+    /// An X11 child window takes no drops yet.
     pub fn with_file_drops(mut self) -> Self {
         self.accepts_drops = true;
         self
@@ -505,7 +509,7 @@ pub enum WindowError {
     /// [`Window::open`], which has no loop to give it.
     NoHostLoop,
     /// The window's backend cannot do this yet: the X11 backend has no
-    /// clipboard and no file dialogs.
+    /// file dialogs, and its child windows no clipboard.
     Unavailable(&'static str),
     /// The system refused.
     Platform {
@@ -1634,8 +1638,8 @@ impl Window {
     /// ([`EditorContext::every`]). Dropping the window, or the context's
     /// [`HostLink`](manguebyte_plugin::editor::HostLink), cancels what it
     /// registered; a window whose link is gone hears nothing more. The
-    /// parent may be another client's of the server, as a host's is. The
-    /// window has no clipboard, file dialogs or drops yet.
+    /// parent may be another client's of the server, as a host's is. A
+    /// child window has no clipboard, file dialogs or drops yet.
     ///
     /// Elsewhere it is [`open`](Self::open): a Win32 window runs on the
     /// host's message loop and takes nothing from `context`.
