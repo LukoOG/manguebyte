@@ -311,6 +311,28 @@ macro_rules! window_methods {
             self.inner().set_title(title)
         }
 
+        /// Gives an X11 application window its icon, as one picture in as
+        /// many sizes as the program has, premultiplied like any pixmap:
+        /// the window manager, its panel and its switcher pick among them.
+        /// An empty list takes the icon away. A window has none until
+        /// this is called.
+        ///
+        /// A Win32 window shows the program's icon resource 1 and cannot
+        /// be given another yet. A headless window has nowhere to show one
+        /// and only checks what it is given.
+        ///
+        /// # Errors
+        ///
+        /// [`WindowError::NotAppWindow`] for a child window,
+        /// [`WindowError::Closed`], [`WindowError::InvalidOptions`] for a
+        /// side above [`MAX_ICON_SIDE`](crate::MAX_ICON_SIDE) or more
+        /// pixels in all than one icon of that side has,
+        /// [`WindowError::Unavailable`] on Win32, or
+        /// [`WindowError::Platform`].
+        pub fn set_icon(&self, sizes: &[Pixmap]) -> Result<(), WindowError> {
+            self.inner().set_icon(sizes)
+        }
+
         /// The smallest and the largest size an application window may
         /// have, in device pixels at its scale now, or `None` for a child
         /// window. [`resize`](Self::resize) keeps within them, and so does
@@ -402,6 +424,10 @@ macro_rules! window_methods {
         }
     };
 }
+
+/// The longest side of an icon ([`Window::set_icon`]), in pixels. The sizes
+/// of one icon have at most this squared pixels in all.
+pub const MAX_ICON_SIDE: u32 = 1024;
 
 /// How to make a window.
 ///
@@ -509,7 +535,8 @@ pub enum WindowError {
     /// [`Window::open`], which has no loop to give it.
     NoHostLoop,
     /// The window's backend cannot do this yet: the X11 backend has no
-    /// file dialogs, and its child windows no clipboard.
+    /// file dialogs, its child windows have no clipboard, and a Win32
+    /// window takes no icon but the program's.
     Unavailable(&'static str),
     /// The system refused.
     Platform {
@@ -777,6 +804,19 @@ impl Platform {
         }
     }
 
+    fn set_icon(&self, sizes: &[Pixmap]) -> Result<(), WindowError> {
+        match self {
+            Platform::Headless(_) => {
+                let _ = sizes;
+                Ok(())
+            }
+            #[cfg(windows)]
+            Platform::Win32(_) => Err(WindowError::Unavailable("setting a window's icon")),
+            #[cfg(target_os = "linux")]
+            Platform::X11(p) => p.set_icon(sizes),
+        }
+    }
+
     /// Destroys the system window; the backend reports it through
     /// [`Inner::on_destroyed`], from inside this call.
     fn close(&self, inner: &Inner) {
@@ -846,6 +886,8 @@ pub(crate) struct Inner {
     pub(crate) quiet: Cell<bool>,
     /// The application of an application window, kept for as long as the
     /// window is, so that the application's thread state outlives it.
+    // Only X11 asks it anything; elsewhere holding it is its whole work.
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     app: Option<Rc<AppInner>>,
 }
 
@@ -921,6 +963,24 @@ impl Inner {
         self.platform.set_title(shown)?;
         *frame.title.borrow_mut() = shown.to_owned();
         Ok(())
+    }
+
+    fn set_icon(&self, sizes: &[Pixmap]) -> Result<(), WindowError> {
+        if self.frame.is_none() {
+            return Err(WindowError::NotAppWindow);
+        }
+        self.check_open()?;
+        let mut pixels = 0u64;
+        for size in sizes {
+            pixels = pixels.saturating_add(u64::from(size.width()) * u64::from(size.height()));
+            if size.width() > MAX_ICON_SIDE
+                || size.height() > MAX_ICON_SIDE
+                || pixels > u64::from(MAX_ICON_SIDE).pow(2)
+            {
+                return Err(WindowError::InvalidOptions("the icon is too large"));
+            }
+        }
+        self.platform.set_icon(sizes)
     }
 
     fn close(&self) {

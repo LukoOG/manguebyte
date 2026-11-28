@@ -28,7 +28,7 @@ use std::time::{Duration, Instant};
 use manguebyte_gfx::{IRect, Pixmap, Size};
 use manguebyte_window::{
     App, AppWindowOptions, Button, DragData, Event, Handled, Key, MAX_CLIPBOARD_UNITS,
-    PhysicalPoint, PhysicalSize, RunEnd, TimerId, Window, WindowCx, WindowError,
+    MAX_ICON_SIDE, PhysicalPoint, PhysicalSize, RunEnd, TimerId, Window, WindowCx, WindowError,
 };
 use x11rb::connection::Connection as _;
 use x11rb::properties::{WmHints, WmSizeHints};
@@ -246,6 +246,7 @@ x11rb::atom_manager! {
         WM_PROTOCOLS,
         WM_DELETE_WINDOW,
         _NET_WM_NAME,
+        _NET_WM_ICON,
         _NET_WM_USER_TIME,
         _NET_WM_WINDOW_TYPE,
         _NET_WM_WINDOW_TYPE_NORMAL,
@@ -606,6 +607,49 @@ fn an_application_window_is_a_top_level_window_that_describes_itself() {
     assert_eq!(app.open_windows(), 2);
     drop(quiet);
     assert_eq!(app.open_windows(), 1);
+}
+
+#[test]
+#[ignore = "needs an X server; the Window probe (X11) job runs it under xvfb-run"]
+fn an_icon_is_told_to_the_window_manager() {
+    let _serial = serial();
+    let other = Other::new();
+    let app = App::new().expect("an X server");
+    let tested = open(&app, options("Icon", 100.0, 80.0));
+    tested.painted(&app);
+    let (id, property) = (tested.id(), other.atoms._NET_WM_ICON);
+    assert_eq!(other.values(id, property), None);
+    let small = Pixmap::from_premultiplied(1, 1, vec![64, 32, 0, 128]).expect("premultiplied");
+    let large = pattern(64, 64, 9);
+    tested
+        .window
+        .set_icon(&[small, large.clone()])
+        .expect("open");
+    run_for(&app, QUIET);
+    let words = other.values(id, property).expect("an icon");
+    assert_eq!(words.len(), 3 + 2 + 64 * 64);
+    assert_eq!(words[..5], [1, 1, 0x8080_4000, 64, 64]);
+    let [r, g, b] = rgb(&large)[64 * 3 + 5];
+    assert_eq!(words[5 + 64 * 3 + 5], u32::from_be_bytes([255, r, g, b]));
+    assert_eq!(
+        other.property(id, property).map(|(type_, _)| type_),
+        Some(AtomEnum::CARDINAL.into())
+    );
+    // The largest there is goes in one request.
+    let largest = Pixmap::new(MAX_ICON_SIDE, MAX_ICON_SIDE).expect("a pixmap");
+    tested.window.set_icon(&[largest]).expect("open");
+    run_for(&app, QUIET);
+    let length = other
+        .conn
+        .get_property(false, id, property, AtomEnum::CARDINAL, 0, 0)
+        .expect("request")
+        .reply()
+        .expect("a window")
+        .bytes_after;
+    assert_eq!(length, (2 + MAX_ICON_SIDE * MAX_ICON_SIDE) * 4);
+    tested.window.set_icon(&[]).expect("open");
+    run_for(&app, QUIET);
+    assert_eq!(other.values(id, property), None);
 }
 
 #[test]

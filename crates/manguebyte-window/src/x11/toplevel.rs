@@ -5,6 +5,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
+use manguebyte_gfx::Pixmap;
 use x11rb::connection::Connection as _;
 use x11rb::properties::{WmHints, WmHintsState, WmSizeHints, WmSizeHintsSpecification};
 use x11rb::protocol::xproto::{
@@ -107,6 +108,30 @@ fn write_title(
         .change_property8(PropMode::REPLACE, window, AtomEnum::WM_NAME, type_, &bytes)
         .map_err(failed)?;
     Ok(())
+}
+
+/// The value of `_NET_WM_ICON` (EWMH) for the icon in `sizes`: each one's
+/// width, height and pixels, a word to a pixel with alpha in the high byte,
+/// then red, green and blue, none of them premultiplied.
+fn icon_words(sizes: &[Pixmap]) -> Vec<u32> {
+    let mut words = Vec::new();
+    for size in sizes {
+        words.extend_from_slice(&[size.width(), size.height()]);
+        words.extend(size.data().chunks_exact(4).map(|pixel| {
+            let alpha = u32::from(pixel[3]);
+            // Rounded to the nearest; nothing of a clear pixel is left.
+            let straight = |c: u8| {
+                (u32::from(c) * 255 + alpha / 2)
+                    .checked_div(alpha)
+                    .map_or(0, |c| c.min(255))
+            };
+            (alpha << 24)
+                | (straight(pixel[0]) << 16)
+                | (straight(pixel[1]) << 8)
+                | straight(pixel[2])
+        }));
+    }
+    words
 }
 
 /// Tells the window manager of a new window.
@@ -302,6 +327,27 @@ impl X11Platform {
         Ok(())
     }
 
+    pub(crate) fn set_icon(&self, sizes: &[Pixmap]) -> Result<(), WindowError> {
+        let top = self.top.as_ref().ok_or(WindowError::NotAppWindow)?;
+        let window = self.id().ok_or(WindowError::Closed)?;
+        let property = top.clipboard.atoms._NET_WM_ICON;
+        let written = if sizes.is_empty() {
+            self.connection.delete_property(window, property)
+        } else {
+            self.connection.change_property32(
+                PropMode::REPLACE,
+                window,
+                property,
+                AtomEnum::CARDINAL,
+                &icon_words(sizes),
+            )
+        };
+        // Refused here when it is more than the server takes in a request.
+        written.map_err(|_| refused("ChangeProperty"))?;
+        self.settle();
+        Ok(())
+    }
+
     /// Tells the window manager the limits of a window about to be `size`.
     pub(crate) fn write_size_hints(&self, inner: &Inner, size: PhysicalSize) {
         let (Some(_), Some(frame), Some(window)) = (&self.top, &inner.frame, self.id()) else {
@@ -381,6 +427,18 @@ mod tests {
             hints.position,
             Some((WmSizeHintsSpecification::UserSpecified, -3, 7))
         ));
+    }
+
+    #[test]
+    fn an_icon_is_words_of_straight_argb() {
+        let two = Pixmap::from_premultiplied(2, 1, vec![10, 20, 30, 255, 64, 32, 0, 128])
+            .expect("premultiplied");
+        let clear = Pixmap::new(1, 1).expect("small");
+        assert_eq!(
+            icon_words(&[two, clear]),
+            [2, 1, 0xFF0A_141E, 0x8080_4000, 1, 1, 0]
+        );
+        assert_eq!(icon_words(&[]), [] as [u32; 0]);
     }
 
     #[test]

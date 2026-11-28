@@ -9,8 +9,8 @@ use std::rc::Rc;
 use manguebyte_gfx::{Point, Size};
 use manguebyte_window::{
     App, AppWindowOptions, DialogKind, DragData, Event, FileDialog, Handled, HeadlessApp,
-    PhysicalPoint, PhysicalSize, RawInput, RunEnd, TimerId, Window, WindowCx, WindowError,
-    WindowOptions,
+    MAX_ICON_SIDE, PhysicalPoint, PhysicalSize, Pixmap, RawInput, RunEnd, TimerId, Window,
+    WindowCx, WindowError, WindowOptions,
 };
 
 type Log = Rc<RefCell<Vec<Event>>>;
@@ -306,6 +306,40 @@ fn there_is_a_system_application_on_windows_and_where_an_x_server_answers() {
             assert!(matches!(error, WindowError::Unsupported(_)), "{error}");
         }
     }
+}
+
+#[test]
+fn an_icon_is_an_application_windows_and_of_a_size_it_can_be() {
+    let (app, _test) = App::headless();
+    let window = app
+        .open_window(options("Icon", 100.0, 80.0), |_: &WindowCx<'_>, _| {
+            Handled::Yes
+        })
+        .expect("a window");
+    let icon = |width, height| Pixmap::new(width, height).expect("a pixmap");
+    assert_eq!(window.set_icon(&[icon(16, 16), icon(32, 32)]), Ok(()));
+    assert_eq!(window.set_icon(&[]), Ok(()));
+    assert_eq!(
+        window.set_icon(&[icon(MAX_ICON_SIDE, MAX_ICON_SIDE)]),
+        Ok(())
+    );
+    let too_large = Err(WindowError::InvalidOptions("the icon is too large"));
+    assert_eq!(window.set_icon(&[icon(MAX_ICON_SIDE + 1, 1)]), too_large);
+    assert_eq!(window.set_icon(&[icon(1, MAX_ICON_SIDE + 1)]), too_large);
+    // Sizes that fit one by one but not together.
+    assert_eq!(
+        window.set_icon(&[icon(MAX_ICON_SIDE, MAX_ICON_SIDE), icon(1, 1)]),
+        too_large
+    );
+    window.close();
+    assert_eq!(window.set_icon(&[]), Err(WindowError::Closed));
+
+    let (child, _headless) = Window::headless(
+        WindowOptions::new(PhysicalSize::new(10, 10)),
+        |_: &WindowCx<'_>, _| Handled::Yes,
+    )
+    .expect("a window");
+    assert_eq!(child.set_icon(&[]), Err(WindowError::NotAppWindow));
 }
 
 /// A handler that takes drags of files carrying a `.wav` over its left half

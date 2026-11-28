@@ -30,7 +30,9 @@ break the API.
   the server and for the timers of the windows and of the application, with
   no thread and no static. Application windows have the clipboard
   (`CLIPBOARD`, large text in pieces both ways) and take files and text
-  dragged from other programs (XDND). The interface glue's
+  dragged from other programs (XDND). `Window::set_icon`, new, gives one an
+  icon (`_NET_WM_ICON`), at most `MAX_ICON_SIDE` on a side; on Win32 it
+  answers `WindowError::Unavailable`. The interface glue's
   `open_app_window` and `Editor::open_in_app` open on them, so a standalone
   program shows its interface on Linux. Tested against `Xvfb`, with no
   window manager, in the `Window probe (X11)` job; what the test plays (the

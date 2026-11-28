@@ -119,7 +119,8 @@ that a `quit` ends it after the event being handled; the timers of windows
 and of the application share it. The clipboard takes pieces (`INCR`) both
 ways, and a read waits at most 2 s without a word from the owner and 10 s in
 all. Drops are XDND 3 to 5; the window answers the source once the data has
-come, never waiting for it. A new `Xft.dpi` changes the scale and then the
+come, never waiting for it. There is no resource for an icon on Linux, so
+a program gives one to its window (`Window::set_icon`). A new `Xft.dpi` changes the scale and then the
 size, as `WM_DPICHANGED` does. The only names asked of the server are
 standard ones. File dialogs are part 6; what else is left is TECH_DEBT item
 127. Proved under `Xvfb` with no window manager, the test playing the

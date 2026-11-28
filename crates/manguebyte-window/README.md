@@ -14,7 +14,8 @@ Documentation: <https://docs.rs/manguebyte-window>
   (`Window::open`, or `Window::open_with_context` on X11), or an
   application's own top-level window (`App::open_window`) with a title,
   size limits and a close request the application answers, with the
-  program's icon (resource 1) on Win32. Both present premultiplied pixmaps
+  program's icon (resource 1) on Win32 and the one `set_icon` gives on
+  X11. Both present premultiplied pixmaps
   from a back buffer, with damage, timers, input and the system's scale.
 - `App::run`: the loop of an application's windows, until the last one
   closes or it is asked to quit. Plugins never need it.
@@ -38,7 +39,8 @@ parts 1 and 4) speaks to the server in pure Rust (neither libX11 nor
 libxcb). Its child windows, for editors in a host's window, run on the
 host's loop and have no clipboard or drops yet, and the plugin formats do
 not open editors with them yet. Its application windows run on `App::run`
-and have the clipboard and drops, but no file dialogs and no icon yet.
+and have the clipboard, drops and an icon the program gives them
+(`Window::set_icon`), but no file dialogs yet.
 macOS is not built yet.
 
 ## Licence

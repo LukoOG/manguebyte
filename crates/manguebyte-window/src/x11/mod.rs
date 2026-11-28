@@ -76,7 +76,8 @@
 //!   else. The window manager keeps the limits for the person;
 //!   [`resize`](crate::Window::resize) keeps within them itself. A window
 //!   shown without activation says so with a `_NET_WM_USER_TIME` of 0.
-//!   There is no icon yet.
+//!   Its icon is what [`set_icon`](crate::Window::set_icon) writes to
+//!   `_NET_WM_ICON`; there is none until then.
 //! - A new `Xft.dpi` changes the scale, then the window keeps its logical
 //!   size, within its limits.
 //! - The clipboard is the `CLIPBOARD` selection, which the application owns
@@ -101,7 +102,9 @@
 //! No statics, threads, hooks or process-wide settings, and no name of its
 //! own given to the server: a child window interns no atom, and an
 //! application only standard ones. It reads `DISPLAY`, `XAUTHORITY` and
-//! `HOME` to connect. On the server it selects `PropertyNotify` on the root
+//! `HOME` to connect; an application window also reads the program's file
+//! name and, for a drop, the machine's name. On the server it selects
+//! `PropertyNotify` on the root
 //! window and turns on XKB's detectable auto-repeat, both for its own
 //! connection only; for a paste of large text or a drag it also selects
 //! events on the other program's window, for its own connection, and stops

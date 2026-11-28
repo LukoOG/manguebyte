@@ -145,7 +145,7 @@ pub use event::{
 pub use headless::Headless;
 pub use manguebyte_gfx::{IRect, Pixmap};
 pub use manguebyte_plugin::editor::{ParentWindow, WindowApi};
-pub use window::{Window, WindowCx, WindowError, WindowOptions};
+pub use window::{MAX_ICON_SIDE, Window, WindowCx, WindowError, WindowOptions};
 
 /// Whether the person lets interfaces animate: false when they asked the
 /// system for less motion. On Windows this is the "Animation effects"

@@ -559,7 +559,8 @@ impl App {
     /// logical pixels, at the system's scale for where it opens. On Win32
     /// its title bar and the taskbar show the program's icon: the icon
     /// resource 1 of the executable, at the system's large and small
-    /// sizes, or the system's default when it has none.
+    /// sizes, or the system's default when it has none. On X11 a window has
+    /// no icon until [`set_icon`](Window::set_icon) gives it one.
     ///
     /// # Errors
     ///
