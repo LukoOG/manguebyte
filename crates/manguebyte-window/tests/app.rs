@@ -289,9 +289,10 @@ fn options_no_window_can_have_are_refused() {
 
 #[test]
 fn there_is_a_system_application_on_windows_and_where_an_x_server_answers() {
+    let backend = cfg!(any(windows, target_os = "linux"));
     match App::new() {
         Ok(app) => {
-            assert!(cfg!(any(windows, target_os = "linux")), "{app:?}");
+            assert!(backend, "{app:?}");
             assert!(!app.is_headless());
             // With no window open there is nothing to wait for.
             assert_eq!(app.run(), Ok(RunEnd::LastWindowClosed));
@@ -301,7 +302,7 @@ fn there_is_a_system_application_on_windows_and_where_an_x_server_answers() {
             assert_eq!(call, "connecting to the X server");
         }
         Err(error) => {
-            assert!(!cfg!(any(windows, target_os = "linux")), "{error}");
+            assert!(!backend, "{error}");
             assert!(matches!(error, WindowError::Unsupported(_)), "{error}");
         }
     }

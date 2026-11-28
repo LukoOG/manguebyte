@@ -217,6 +217,15 @@ fn pattern(width: u32, height: u32, tint: u8) -> Pixmap {
     Pixmap::from_premultiplied(width, height, data).expect("opaque")
 }
 
+/// What `GetImage` should give for `picture`.
+fn rgb(picture: &Pixmap) -> Vec<[u8; 3]> {
+    picture
+        .data()
+        .chunks_exact(4)
+        .map(|p| [p[0], p[1], p[2]])
+        .collect()
+}
+
 // ---------------------------------------------------------------------------
 // Everyone else, over a connection of their own.
 
@@ -610,14 +619,9 @@ fn pictures_presented_from_the_loop_read_back_from_the_server() {
     *tested.seen.picture.borrow_mut() = Some(picture.clone());
     tested.window.invalidate(IRect::new(0, 0, 300, 200));
     tested.painted(&app);
-    let expected: Vec<[u8; 3]> = picture
-        .data()
-        .chunks_exact(4)
-        .map(|p| [p[0], p[1], p[2]])
-        .collect();
     run_for(&app, QUIET);
     let shown = other.pixels(tested.id(), PhysicalSize::new(300, 200));
-    assert!(shown == expected, "the server shows another picture");
+    assert!(shown == rgb(&picture), "the server shows another picture");
 }
 
 #[test]
@@ -925,6 +929,9 @@ fn a_hidden_window_is_withdrawn_and_comes_back() {
         .expect("request");
     let app = App::new().expect("an X server");
     let tested = open(&app, options("Hide", 100.0, 80.0));
+    let picture = pattern(100, 80, 3);
+    *tested.seen.picture.borrow_mut() = Some(picture.clone());
+    tested.window.invalidate(IRect::new(0, 0, 100, 80));
     tested.painted(&app);
     let id = tested.id();
     other.sync();
@@ -945,8 +952,11 @@ fn a_hidden_window_is_withdrawn_and_comes_back() {
         .collect();
     assert_eq!(notices, [false, true]);
     tested.window.set_visible(true).expect("open");
-    tested.painted(&app);
+    run_for(&app, QUIET);
     assert_eq!(other.map_state(id), MapState::VIEWABLE);
+    // Back from the back buffer.
+    let shown = other.pixels(id, PhysicalSize::new(100, 80));
+    assert!(shown == rgb(&picture), "the server shows another picture");
 }
 
 #[test]
@@ -1476,6 +1486,15 @@ fn the_application_pastes_what_other_programs_copied() {
 // ---------------------------------------------------------------------------
 // Drops.
 
+/// Data on its way to the window a piece at a time.
+struct Sending {
+    window: u32,
+    property: Atom,
+    type_: Atom,
+    bytes: Vec<u8>,
+    sent: usize,
+}
+
 /// A program that drags: the source of XDND, played on a connection of its
 /// own while the application's loop runs.
 struct Source {
@@ -1489,7 +1508,7 @@ struct Source {
     /// Whether it holds back its answers to requests.
     holds: Cell<bool>,
     held: RefCell<Vec<SelectionRequestEvent>>,
-    sending: RefCell<Option<(u32, Atom, Atom, Vec<u8>, usize)>>,
+    sending: RefCell<Option<Sending>>,
     /// The statuses and finishes the window sent.
     told: RefCell<Vec<[u32; 5]>>,
     finished: RefCell<Vec<[u32; 5]>>,
@@ -1609,19 +1628,26 @@ impl Source {
                 }
                 XEvent::PropertyNotify(notify) if notify.state == Property::DELETE => {
                     let mut sending = self.sending.borrow_mut();
-                    let Some((window, property, type_, bytes, sent)) = sending.as_mut() else {
+                    let Some(data) = sending.as_mut() else {
                         continue;
                     };
-                    if (notify.window, notify.atom) != (*window, *property) {
+                    if (notify.window, notify.atom) != (data.window, data.property) {
                         continue;
                     }
                     let size = self.pieces.get().expect("pieces");
-                    let piece = bytes[*sent..bytes.len().min(*sent + size)].to_vec();
+                    let end = data.bytes.len().min(data.sent + size);
+                    let piece = data.bytes[data.sent..end].to_vec();
                     self.other
                         .conn
-                        .change_property8(PropMode::REPLACE, *window, *property, *type_, &piece)
+                        .change_property8(
+                            PropMode::REPLACE,
+                            data.window,
+                            data.property,
+                            data.type_,
+                            &piece,
+                        )
                         .expect("request");
-                    *sent += piece.len();
+                    data.sent = end;
                     if piece.is_empty() {
                         *sending = None;
                     }
@@ -1660,13 +1686,13 @@ impl Source {
                             &[1],
                         )
                         .expect("request");
-                    *self.sending.borrow_mut() = Some((
-                        request.requestor,
-                        request.property,
-                        request.target,
+                    *self.sending.borrow_mut() = Some(Sending {
+                        window: request.requestor,
+                        property: request.property,
+                        type_: request.target,
                         bytes,
-                        0,
-                    ));
+                        sent: 0,
+                    });
                 } else {
                     self.other
                         .conn
@@ -1762,7 +1788,7 @@ fn files_and_text_dropped_by_another_program_arrive() {
     // Taken, wherever it goes, as a copy.
     assert_eq!(source.status(&app), [id, 3, 0, 0, a.XdndActionCopy]);
     assert_eq!(heard(tested.take()), [Heard::Enter(10, 20)]);
-    assert_eq!(tested.seen.carried.take(), [carried.clone()]);
+    assert_eq!(tested.seen.carried.take(), std::slice::from_ref(&carried));
     // A move is answered with a copy, never a move.
     source.position(id, 30, 40, a.XdndActionMove);
     assert_eq!(source.status(&app), [id, 3, 0, 0, a.XdndActionCopy]);

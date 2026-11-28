@@ -536,10 +536,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
-      - name: Install Xvfb
+      # ALSA's headers because the interface glue's tests build the device
+      # crate.
+      - name: Install Xvfb and ALSA headers
         timeout-minutes: 10
-        run: sudo apt-get update && sudo apt-get install -y xvfb xauth
-      - run: cargo test -p manguebyte-window --test x11 --no-run
+        run: sudo apt-get update && sudo apt-get install -y xvfb xauth libasound2-dev
+      - run: cargo test -p manguebyte-window --test x11 --test x11_app --no-run
+      - run: cargo test -p manguebyte-gui --test x11_app_window --no-run
       # Real child windows in a parent window on a virtual X server: pictures
       # presented and read back with GetImage, input injected with XTEST,
       # and the host's loop played by the test (ADR 0028, decision 5). The
@@ -550,6 +553,20 @@ jobs:
         run: >-
           xvfb-run -a -s "-screen 0 2560x2560x24"
           cargo test -p manguebyte-window --test x11 -- --ignored
+      # Application windows under the application's own loop: the test plays
+      # the window manager, the person and the programs a clipboard or a
+      # drag comes from or goes to (ADR 0028, part 4).
+      - name: Open real application windows under Xvfb
+        timeout-minutes: 10
+        run: >-
+          xvfb-run -a -s "-screen 0 2560x2560x24"
+          cargo test -p manguebyte-window --test x11_app -- --ignored
+      # The same through the interface glue, as a standalone program runs.
+      - name: Open an interface in an application window under Xvfb
+        timeout-minutes: 10
+        run: >-
+          xvfb-run -a -s "-screen 0 2560x2560x24"
+          cargo test -p manguebyte-gui --test x11_app_window -- --ignored
 
   layering:
     name: Layering
