@@ -206,15 +206,16 @@ struct Voice {
 /// [`process_with`](Processor::process_with),
 /// [`process_budgeted`](Self::process_budgeted) and
 /// [`reset`](Processor::reset) neither allocate, free, lock nor panic.
-/// From a reset, or once no voice is thinned by [a budget](Self#a-budget),
-/// the output of `process_with`, and of `process_budgeted` with a budget
-/// that covers every voice at full quality, does not depend on how the
-/// host cuts the timeline into blocks: every voice moves one frame at a
-/// time and every event lands on its frame. A new instrument is taken at
-/// the start of a block; the one it replaces keeps playing the notes it
-/// had started until they end, and is then sent back to the loader to be
-/// freed there. If a third arrives while two are still sounding, the older
-/// one's notes fade out over 6 ms first.
+/// From a fresh start, and as long as no voice has been thinned by
+/// [a budget](Self#a-budget), the output of `process_with`, and of
+/// `process_budgeted` with a budget that covers every voice at full
+/// quality, does not depend on how the host cuts the timeline into blocks:
+/// every voice moves one frame at a time and every event lands on its
+/// frame. A new instrument is taken at the start of a block; the one it
+/// replaces keeps playing the notes it had started until they end, and is
+/// then sent back to the loader to be freed there. If a third arrives while
+/// two are still sounding, the older one's notes fade out over 6 ms
+/// first.
 ///
 /// ```
 /// use manguebyte_core::AudioBuffer;
