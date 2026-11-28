@@ -604,7 +604,7 @@ impl Platform {
             #[cfg(windows)]
             Platform::Win32(p) => p.set_size(size),
             #[cfg(target_os = "linux")]
-            Platform::X11(p) => p.set_size(size),
+            Platform::X11(p) => p.set_size(inner, size),
         }
     }
 
@@ -729,7 +729,7 @@ impl Platform {
             #[cfg(windows)]
             Platform::Win32(p) => p.read_clipboard(),
             #[cfg(target_os = "linux")]
-            Platform::X11(_) => Ok(None),
+            Platform::X11(p) => Ok(p.read_clipboard()),
         }
     }
 
@@ -742,10 +742,7 @@ impl Platform {
             #[cfg(windows)]
             Platform::Win32(p) => p.write_clipboard(text),
             #[cfg(target_os = "linux")]
-            Platform::X11(_) => {
-                let _ = text;
-                Err(WindowError::Unavailable("the clipboard"))
-            }
+            Platform::X11(p) => p.write_clipboard(text),
         }
     }
 
@@ -771,9 +768,8 @@ impl Platform {
             }
             #[cfg(windows)]
             Platform::Win32(p) => p.set_title(title),
-            // Only an application window has a title, and X11 has none yet.
             #[cfg(target_os = "linux")]
-            Platform::X11(_) => Err(WindowError::NotAppWindow),
+            Platform::X11(p) => p.set_title(title),
         }
     }
 
@@ -846,7 +842,7 @@ pub(crate) struct Inner {
     pub(crate) quiet: Cell<bool>,
     /// The application of an application window, kept for as long as the
     /// window is, so that the application's thread state outlives it.
-    _app: Option<Rc<AppInner>>,
+    app: Option<Rc<AppInner>>,
 }
 
 /// Checks the options a window is made with.
@@ -903,8 +899,15 @@ impl Inner {
             drag: RefCell::new(None),
             dialog_open: Cell::new(false),
             quiet: Cell::new(false),
-            _app: app,
+            app,
         }
+    }
+
+    /// Whether the application of the window was asked to quit and its loop
+    /// has not yet ended for it.
+    #[cfg(target_os = "linux")]
+    pub(crate) fn quitting(&self) -> bool {
+        self.app.as_ref().is_some_and(|app| app.quitting())
     }
 
     fn set_title(&self, title: &str) -> Result<(), WindowError> {
@@ -1300,6 +1303,12 @@ impl Inner {
     }
 
     fn scale_changed(&self) {
+        // An X11 window manager is told the limits in device pixels, which
+        // follow the scale.
+        #[cfg(target_os = "linux")]
+        if let Platform::X11(platform) = &self.platform {
+            platform.write_size_hints(self, self.size.get());
+        }
         self.damage(self.size.get().bounds());
         self.dispatch(Event::ScaleChanged(self.scale()));
     }

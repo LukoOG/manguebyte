@@ -288,15 +288,20 @@ fn options_no_window_can_have_are_refused() {
 }
 
 #[test]
-fn the_system_application_is_win32_only() {
-    let app = App::new();
-    assert_eq!(app.is_ok(), cfg!(windows), "{app:?}");
-    match app {
+fn there_is_a_system_application_on_windows_and_where_an_x_server_answers() {
+    match App::new() {
         Ok(app) => {
+            assert!(cfg!(any(windows, target_os = "linux")), "{app:?}");
             assert!(!app.is_headless());
+            // With no window open there is nothing to wait for.
             assert_eq!(app.run(), Ok(RunEnd::LastWindowClosed));
         }
+        // A Linux machine with no X server, as most CI runners are.
+        Err(WindowError::Platform { call, .. }) if cfg!(target_os = "linux") => {
+            assert_eq!(call, "connecting to the X server");
+        }
         Err(error) => {
+            assert!(!cfg!(any(windows, target_os = "linux")), "{error}");
             assert!(matches!(error, WindowError::Unsupported(_)), "{error}");
         }
     }

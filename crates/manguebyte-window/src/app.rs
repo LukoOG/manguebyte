@@ -3,12 +3,18 @@
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
 use std::fmt;
+#[cfg(target_os = "linux")]
+use std::panic::{self, AssertUnwindSafe};
 use std::rc::{Rc, Weak};
 
 use manguebyte_gfx::{MAX_SIDE, Size};
+#[cfg(target_os = "linux")]
+use manguebyte_plugin::editor::LoopToken;
 use manguebyte_plugin::editor::checked_scale;
 
 use crate::dispatch::WindowHandler;
+#[cfg(target_os = "linux")]
+use crate::dispatch::drop_quietly;
 use crate::event::{PhysicalPoint, PhysicalSize, TimerId};
 use crate::headless::{Headless, HeadlessPlatform};
 use crate::window::{Inner, Platform, Window, WindowError, WindowOptions};
@@ -180,7 +186,7 @@ pub(crate) struct Frame {
 }
 
 impl Frame {
-    fn new(options: &AppWindowOptions) -> Frame {
+    pub(crate) fn new(options: &AppWindowOptions) -> Frame {
         Frame {
             title: RefCell::new(
                 options
@@ -245,6 +251,8 @@ enum AppBackend {
     },
     #[cfg(windows)]
     Win32(crate::win32::app::Win32App),
+    #[cfg(target_os = "linux")]
+    X11(crate::x11::app::X11App),
 }
 
 /// What an application timer calls.
@@ -263,6 +271,9 @@ struct AppTimer {
     /// The system's id of the timer.
     #[cfg(windows)]
     system: usize,
+    /// The timer of the loop that fires this one, for a system application.
+    #[cfg(target_os = "linux")]
+    token: Option<LoopToken>,
 }
 
 /// What an application and its windows share.
@@ -284,6 +295,53 @@ impl AppInner {
             running: Cell::new(false),
             timers: RefCell::new(Vec::new()),
             serials: Cell::new(0),
+        }
+    }
+
+    /// The X11 side of the application, unless it is headless.
+    #[cfg(target_os = "linux")]
+    pub(crate) fn x11(&self) -> Option<&crate::x11::app::X11App> {
+        match &self.backend {
+            AppBackend::X11(x11) => Some(x11),
+            AppBackend::Headless { .. } => None,
+        }
+    }
+
+    /// Stops the loop's timer behind `timer`.
+    #[cfg(target_os = "linux")]
+    fn cancel(&self, timer: &AppTimer) {
+        if let (Some(x11), Some(token)) = (self.x11(), timer.token) {
+            x11.cancel(token);
+        }
+    }
+
+    /// Whether the loop is running and was asked to end.
+    #[cfg(target_os = "linux")]
+    pub(crate) fn quitting(&self) -> bool {
+        self.quit.get()
+    }
+
+    /// Runs the tick of the loop's timer for the setting `serial` of a
+    /// timer. As on Win32, a call that panics is caught here and its timer
+    /// stopped.
+    #[cfg(target_os = "linux")]
+    fn tick(inner: &Rc<AppInner>, serial: u64) {
+        let result = panic::catch_unwind(AssertUnwindSafe(|| {
+            AppInner::fire(inner, |timer| timer.serial == serial)
+        }));
+        let Err(payload) = result else { return };
+        drop_quietly(payload);
+        let id = inner
+            .timers
+            .borrow()
+            .iter()
+            .find(|timer| timer.serial == serial)
+            .map(|timer| timer.id);
+        if let Some(id) = id {
+            App {
+                inner: Rc::clone(inner),
+            }
+            .kill_timer(id);
         }
     }
 
@@ -440,12 +498,14 @@ pub struct App {
 }
 
 impl App {
-    /// An application on the system's windows, for this thread.
+    /// An application on the system's windows, for this thread: on Windows,
+    /// and on Linux on the X server `DISPLAY` names.
     ///
     /// # Errors
     ///
     /// [`WindowError::Unsupported`] where there is no backend for
-    /// application windows: in this version anywhere but Windows.
+    /// application windows: in this version anywhere but Windows and Linux.
+    /// [`WindowError::Platform`] on Linux when no X server can be reached.
     pub fn new() -> Result<App, WindowError> {
         #[cfg(windows)]
         {
@@ -455,7 +515,15 @@ impl App {
                 ))),
             })
         }
-        #[cfg(not(windows))]
+        #[cfg(target_os = "linux")]
+        {
+            Ok(App {
+                inner: Rc::new(AppInner::new(AppBackend::X11(
+                    crate::x11::app::X11App::new()?,
+                ))),
+            })
+        }
+        #[cfg(not(any(windows, target_os = "linux")))]
         {
             let api = if cfg!(target_os = "macos") {
                 crate::WindowApi::Cocoa
@@ -533,6 +601,13 @@ impl App {
                 Rc::clone(&self.inner),
                 Box::new(handler),
             )?,
+            #[cfg(target_os = "linux")]
+            AppBackend::X11(_) => crate::x11::open_top_level(
+                &options,
+                frame,
+                Rc::clone(&self.inner),
+                Box::new(handler),
+            )?,
         };
         self.inner.windows.borrow_mut().push(Rc::downgrade(&inner));
         Ok(Window::from_inner(inner))
@@ -581,6 +656,8 @@ impl App {
                         return Ok(RunEnd::QuitMessage(code));
                     }
                 }
+                #[cfg(target_os = "linux")]
+                AppBackend::X11(x11) => x11.step(&inner.windows())?,
             }
         }
     }
@@ -659,6 +736,8 @@ impl App {
         if period_ms == 0 {
             return Err(WindowError::InvalidPeriod);
         }
+        let serial = self.inner.serials.get() + 1;
+        self.inner.serials.set(serial);
         #[cfg(windows)]
         let system = match &self.inner.backend {
             AppBackend::Win32(_) => {
@@ -673,8 +752,15 @@ impl App {
             }
             AppBackend::Headless { .. } => 0,
         };
-        let serial = self.inner.serials.get() + 1;
-        self.inner.serials.set(serial);
+        #[cfg(target_os = "linux")]
+        let token = self.inner.x11().map(|x11| {
+            let app = Rc::downgrade(&self.inner);
+            x11.every(period_ms, move || {
+                if let Some(app) = app.upgrade() {
+                    AppInner::tick(&app, serial);
+                }
+            })
+        });
         let timer = AppTimer {
             id,
             period_ms,
@@ -682,6 +768,8 @@ impl App {
             tick: Some(Box::new(tick)),
             #[cfg(windows)]
             system,
+            #[cfg(target_os = "linux")]
+            token,
         };
         let replaced = {
             let mut timers = self.inner.timers.borrow_mut();
@@ -693,6 +781,10 @@ impl App {
                 }
             }
         };
+        #[cfg(target_os = "linux")]
+        if let Some(replaced) = &replaced {
+            self.inner.cancel(replaced);
+        }
         // Outside the borrow, as in a kill.
         drop(replaced);
         Ok(())
@@ -713,6 +805,8 @@ impl App {
         if matches!(self.inner.backend, AppBackend::Win32(_)) {
             crate::win32::app::kill_timer(timer.system);
         }
+        #[cfg(target_os = "linux")]
+        self.inner.cancel(&timer);
         // What the call holds may reach the timers as it drops.
         drop(timer);
         true
@@ -764,8 +858,8 @@ impl HeadlessApp {
                 steps.borrow_mut().push_back(Box::new(step));
                 true
             }
-            #[cfg(windows)]
-            AppBackend::Win32(_) => false,
+            #[cfg(any(windows, target_os = "linux"))]
+            _ => false,
         }
     }
 
@@ -775,8 +869,8 @@ impl HeadlessApp {
             .upgrade()
             .map_or(0, |inner| match &inner.backend {
                 AppBackend::Headless { steps, .. } => steps.borrow().len(),
-                #[cfg(windows)]
-                AppBackend::Win32(_) => 0,
+                #[cfg(any(windows, target_os = "linux"))]
+                _ => 0,
             })
     }
 
