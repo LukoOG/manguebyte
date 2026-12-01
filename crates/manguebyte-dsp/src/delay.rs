@@ -154,7 +154,8 @@ impl<S: Sample> DelayLine<S> {
     /// A delay between two samples is interpolated linearly, whichever
     /// interpolation the line is set to.
     ///
-    /// `delay` is clamped to `1.0..=max_delay`. A NaN delay reads the most recent value.
+    /// `delay` is clamped to `1.0..=max_delay`. A NaN delay reads the 
+    /// most recent value.
     #[inline]
     pub fn read(&self, delay: f64) -> S {
         let delay = limit(delay, 1.0, self.max_delay.max(1) as f64);
@@ -327,18 +328,21 @@ impl<S: Sample> Delay<S> {
         }
     }
 
-    /// Sets the delay time in seconds, clamped to the maximum. a NaN sets the shortest time.
+    /// Sets the delay time in seconds, clamped to the maximum. A NaN sets 
+    /// the shortest time.
     pub fn set_time(&mut self, seconds: f64) {
         self.time_seconds = limit(seconds, 0.0, self.max_seconds);
     }
 
     /// Sets how much of the delayed signal is fed back in, clamped to
-    /// `0.0..=0.99` so the echoes always die away.
+    /// `0.0..=0.99` so the echoes always die away. A NaN is taken as no
+    /// feedback.
     pub fn set_feedback(&mut self, feedback: f64) {
         self.feedback = S::from_f64(limit(feedback, 0.0, 0.99));
     }
 
-    /// Sets the dry/wet balance: `0.0` is all dry, `1.0` all delayed.
+    /// Sets the dry/wet balance: `0.0` is all dry, `1.0` all delayed. A 
+    /// NaN is taken as all dry.
     pub fn set_mix(&mut self, mix: f64) {
         self.mix = S::from_f64(limit(mix, 0.0, 1.0));
     }
