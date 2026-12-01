@@ -30,24 +30,74 @@ fn below(measured: f64, bound: f64, what: &str) {
     );
 }
 
-// The bounds below are the ones the documentation of each table states.
+// The bounds below are the ones the documentation of each table states, as
+// `[linear, cubic]`. In `f32`, rounding is a large part of a cubic's error and
+// jumps from one input to the next, so an evenly spaced sweep passes over the
+// largest: the `f32` bounds are checked at every input in range by
+// `every_f32_input_is_within_the_stated_error`, and here also at the inputs
+// where it found each cubic furthest off.
+
+const SINE_F32: [f64; 2] = [1.3e-6, 2.5e-7];
+const TANH_F32: [f64; 2] = [3.4e-6, 3.0e-7];
+const EXP_F32: [f64; 2] = [6e-7, 4e-7];
+const SINE_F64: [f64; 2] = [1.2e-6, 2.1e-12];
+const TANH_F64: [f64; 2] = [3.4e-6, 1.2e-10];
+const EXP_F64: [f64; 2] = [4.8e-7, 6.2e-13];
+
+/// The phase where the `f32` cubic of the sine is furthest off.
+const SINE_WORST: u32 = 0xbe49_4597;
+/// The same for `tanh`.
+const TANH_WORST: u32 = 0xc052_cda1;
+/// The same for `exp`, relative to its value.
+const EXP_WORST: u32 = 0x3d74_ae2e;
+
+fn sine_error(read: f32, x: f32) -> f64 {
+    (f64::from(read) - (TAU * f64::from(x)).sin()).abs()
+}
+
+fn tanh_error(read: f32, x: f32) -> f64 {
+    (f64::from(read) - f64::from(x).tanh()).abs()
+}
+
+fn exp_error(read: f32, x: f32) -> f64 {
+    let exact = f64::from(x).exp();
+    (f64::from(read) - exact).abs() / exact
+}
+
+/// The largest error of the table's `f64` readings halfway between each two of
+/// its `intervals` from `from`, where the interpolation is furthest off away
+/// from the ends.
+fn halfway(from: f64, to: f64, intervals: usize, mut error: impl FnMut(f64) -> f64) -> f64 {
+    let step = (to - from) / intervals as f64;
+    (0..intervals)
+        .map(|k| error(from + step * (k as f64 + 0.5)))
+        .fold(0.0, f64::max)
+}
 
 #[test]
 fn the_sine_table_is_within_its_stated_error() {
     let narrow = SineTable::<f32>::new(2_048).unwrap();
     let wide = SineTable::<f64>::new(2_048).unwrap();
-    let of_f32 = |read: &dyn Fn(f32) -> f32| {
-        largest(-2.0, 2.0, |x| {
-            let x = x as f32;
-            (f64::from(read(x)) - (TAU * f64::from(x)).sin()).abs()
-        })
+    let of_f32 =
+        |read: &dyn Fn(f32) -> f32| largest(-2.0, 2.0, |x| sine_error(read(x as f32), x as f32));
+    let of_f64 = |read: &dyn Fn(f64) -> f64| {
+        let error = |x: f64| (read(x) - (TAU * x).sin()).abs();
+        largest(-2.0, 2.0, error).max(halfway(0.0, 1.0, 2_048, error))
     };
-    let of_f64 =
-        |read: &dyn Fn(f64) -> f64| largest(-2.0, 2.0, |x| (read(x) - (TAU * x).sin()).abs());
-    below(of_f32(&|x| narrow.linear(x)), 1.3e-6, "sine f32 linear");
-    below(of_f32(&|x| narrow.cubic(x)), 2.1e-7, "sine f32 cubic");
-    below(of_f64(&|x| wide.linear(x)), 1.2e-6, "sine f64 linear");
-    below(of_f64(&|x| wide.cubic(x)), 2.1e-12, "sine f64 cubic");
+    below(
+        of_f32(&|x| narrow.linear(x)),
+        SINE_F32[0],
+        "sine f32 linear",
+    );
+    below(of_f32(&|x| narrow.cubic(x)), SINE_F32[1], "sine f32 cubic");
+    let x = f32::from_bits(SINE_WORST);
+    below(
+        sine_error(narrow.cubic(x), x),
+        SINE_F32[1],
+        "sine f32 worst",
+    );
+    below(of_f64(&|x| wide.linear(x)), SINE_F64[0], "sine f64 linear");
+    below(of_f64(&|x| wide.cubic(x)), SINE_F64[1], "sine f64 cubic");
 }
 
 #[test]
@@ -55,17 +105,26 @@ fn the_tanh_table_is_within_its_stated_error() {
     let narrow = LookupTransform::<f32>::tanh(4_096).unwrap();
     let wide = LookupTransform::<f64>::tanh(4_096).unwrap();
     // Past both ends of the range, where the table holds.
-    let of_f32 = |read: &dyn Fn(f32) -> f32| {
-        largest(-16.0, 16.0, |x| {
-            let x = x as f32;
-            (f64::from(read(x)) - f64::from(x).tanh()).abs()
-        })
+    let of_f32 =
+        |read: &dyn Fn(f32) -> f32| largest(-16.0, 16.0, |x| tanh_error(read(x as f32), x as f32));
+    let of_f64 = |read: &dyn Fn(f64) -> f64| {
+        let error = |x: f64| (read(x) - x.tanh()).abs();
+        largest(-16.0, 16.0, error).max(halfway(-12.0, 12.0, 4_095, error))
     };
-    let of_f64 = |read: &dyn Fn(f64) -> f64| largest(-16.0, 16.0, |x| (read(x) - x.tanh()).abs());
-    below(of_f32(&|x| narrow.linear(x)), 3.4e-6, "tanh f32 linear");
-    below(of_f32(&|x| narrow.cubic(x)), 2.5e-7, "tanh f32 cubic");
-    below(of_f64(&|x| wide.linear(x)), 3.4e-6, "tanh f64 linear");
-    below(of_f64(&|x| wide.cubic(x)), 1.2e-10, "tanh f64 cubic");
+    below(
+        of_f32(&|x| narrow.linear(x)),
+        TANH_F32[0],
+        "tanh f32 linear",
+    );
+    below(of_f32(&|x| narrow.cubic(x)), TANH_F32[1], "tanh f32 cubic");
+    let x = f32::from_bits(TANH_WORST);
+    below(
+        tanh_error(narrow.cubic(x), x),
+        TANH_F32[1],
+        "tanh f32 worst",
+    );
+    below(of_f64(&|x| wide.linear(x)), TANH_F64[0], "tanh f64 linear");
+    below(of_f64(&|x| wide.cubic(x)), TANH_F64[1], "tanh f64 cubic");
     for x in [12.0, 13.0, 1e30, f64::INFINITY] {
         for y in [
             wide.linear(x),
@@ -82,19 +141,96 @@ fn the_tanh_table_is_within_its_stated_error() {
 fn the_exp_table_is_within_its_stated_error() {
     let narrow = LookupTransform::<f32>::exp(-1.0, 1.0, 1_024).unwrap();
     let wide = LookupTransform::<f64>::exp(-1.0, 1.0, 1_024).unwrap();
-    let of_f32 = |read: &dyn Fn(f32) -> f32| {
-        largest(-1.0, 1.0, |x| {
-            let x = x as f32;
-            let exact = f64::from(x).exp();
-            (f64::from(read(x)) - exact).abs() / exact
-        })
+    let of_f32 =
+        |read: &dyn Fn(f32) -> f32| largest(-1.0, 1.0, |x| exp_error(read(x as f32), x as f32));
+    let of_f64 = |read: &dyn Fn(f64) -> f64| {
+        let error = |x: f64| (read(x) - x.exp()).abs() / x.exp();
+        // The cubic of an end interval is furthest off `(3 - sqrt(5)) / 2` of
+        // the way in from the end.
+        let in_from_the_end = 2.0 / 1_023.0 * (3.0 - 5.0f64.sqrt()) / 2.0;
+        largest(-1.0, 1.0, error)
+            .max(halfway(-1.0, 1.0, 1_023, error))
+            .max(error(-1.0 + in_from_the_end))
+            .max(error(1.0 - in_from_the_end))
     };
-    let of_f64 =
-        |read: &dyn Fn(f64) -> f64| largest(-1.0, 1.0, |x| (read(x) - x.exp()).abs() / x.exp());
-    below(of_f32(&|x| narrow.linear(x)), 6e-7, "exp f32 linear");
-    below(of_f32(&|x| narrow.cubic(x)), 3e-7, "exp f32 cubic");
-    below(of_f64(&|x| wide.linear(x)), 4.8e-7, "exp f64 linear");
-    below(of_f64(&|x| wide.cubic(x)), 6.2e-13, "exp f64 cubic");
+    below(of_f32(&|x| narrow.linear(x)), EXP_F32[0], "exp f32 linear");
+    below(of_f32(&|x| narrow.cubic(x)), EXP_F32[1], "exp f32 cubic");
+    let x = f32::from_bits(EXP_WORST);
+    below(exp_error(narrow.cubic(x), x), EXP_F32[1], "exp f32 worst");
+    below(of_f64(&|x| wide.linear(x)), EXP_F64[0], "exp f64 linear");
+    below(of_f64(&|x| wide.cubic(x)), EXP_F64[1], "exp f64 cubic");
+}
+
+/// The largest errors of `linear` and `cubic` over every `f32` from `-limit`
+/// to `limit`, and where each is, on every processor of the machine.
+fn over_every_f32(
+    limit: f32,
+    read: impl Fn(f32) -> [f32; 2] + Sync,
+    error: fn(f32, f32) -> f64,
+) -> [(f64, u32); 2] {
+    let threads = std::thread::available_parallelism().map_or(1, usize::from) as u32;
+    let larger = |a: (f64, u32), b: (f64, u32)| if b.0 > a.0 { b } else { a };
+    std::thread::scope(|scope| {
+        let workers: Vec<_> = (0..threads)
+            .map(|first| {
+                let read = &read;
+                scope.spawn(move || {
+                    let mut worst = [(0.0, 0); 2];
+                    for sign in [0, 1u32 << 31] {
+                        for magnitude in (first..=limit.to_bits()).step_by(threads as usize) {
+                            let x = f32::from_bits(sign | magnitude);
+                            for (worst, read) in worst.iter_mut().zip(read(x)) {
+                                let off = error(read, x);
+                                assert!(off.is_finite(), "{x:e} reads {read}");
+                                *worst = larger(*worst, (off, x.to_bits()));
+                            }
+                        }
+                    }
+                    worst
+                })
+            })
+            .collect();
+        workers
+            .into_iter()
+            .map(|worker| worker.join().expect("a sweep does not panic"))
+            .fold([(0.0, 0); 2], |a, b| {
+                [larger(a[0], b[0]), larger(a[1], b[1])]
+            })
+    })
+}
+
+/// The `f32` bounds, at every input: some six thousand million readings, so run
+/// it by name, optimised, after a change to a table or to its reading:
+///
+/// ```text
+/// cargo test --release -p manguebyte-core --test lookup -- --ignored --nocapture every_f32
+/// ```
+#[test]
+#[ignore = "reads every f32 in range: minutes, and only worth it optimised"]
+fn every_f32_input_is_within_the_stated_error() {
+    let sine = SineTable::<f32>::new(2_048).unwrap();
+    let tanh = LookupTransform::<f32>::tanh(4_096).unwrap();
+    let exp = LookupTransform::<f32>::exp(-1.0, 1.0, 1_024).unwrap();
+    let check = |what: &str, worst: [(f64, u32); 2], bounds: [f64; 2]| {
+        for ((error, at), (bound, reading)) in worst
+            .into_iter()
+            .zip(bounds.into_iter().zip(["linear", "cubic"]))
+        {
+            println!(
+                "{what} {reading}: largest at {:e} ({at:#010x})",
+                f32::from_bits(at)
+            );
+            below(error, bound, what);
+        }
+    };
+    let worst = over_every_f32(2.0, |x| [sine.linear(x), sine.cubic(x)], sine_error);
+    check("sine f32", worst, SINE_F32);
+    // Past both ends of the range; further out the table holds its value, and
+    // `tanh` only comes closer to it.
+    let worst = over_every_f32(16.0, |x| [tanh.linear(x), tanh.cubic(x)], tanh_error);
+    check("tanh f32", worst, TANH_F32);
+    let worst = over_every_f32(1.0, |x| [exp.linear(x), exp.cubic(x)], exp_error);
+    check("exp f32", worst, EXP_F32);
 }
 
 /// The bounds of the module documentation, `h^2 / 8 * max |f''|` and the two

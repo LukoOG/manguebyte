@@ -75,6 +75,20 @@ fn shaper_plain(input: &[f32], output: &mut [f32], gain: f32) {
     }
 }
 
+/// The same clipper with `run` kept out of the function compiled for the
+/// backend, the mistake the documentation of `simd` warns of: the same
+/// results, without the backend's instructions around them.
+struct NotInlined<'a>(Shaper<'a>);
+
+impl Kernel for NotInlined<'_> {
+    type Output = ();
+
+    #[inline(never)]
+    fn run<I: Isa>(self, isa: I) {
+        self.0.run(isa);
+    }
+}
+
 /// Eight state-variable resonators on one input, one output each, a frame of
 /// the eight after another.
 struct Bank<'a> {
@@ -123,8 +137,8 @@ fn main() {
 
     println!("ns per sample, blocks of {FRAMES}\n");
     println!(
-        "{:<12}{:>14}{:>20}",
-        "", "soft clipper", "8 resonators, each"
+        "{:<12}{:>14}{:>20}{:>26}",
+        "", "soft clipper", "8 resonators, each", "clipper, not inlined"
     );
     let shaper = time(FRAMES, || {
         shaper_plain(
@@ -156,7 +170,17 @@ fn main() {
                 coefficients: black_box(coefficients),
             });
         });
-        println!("{:<12}{shaper:>14.3}{bank:>20.3}", backend.name());
+        let not_inlined = time(FRAMES, || {
+            backend.dispatch(NotInlined(Shaper {
+                input: black_box(&input),
+                output: black_box(&mut output[..FRAMES]),
+                gain: black_box(1.5),
+            }));
+        });
+        println!(
+            "{:<12}{shaper:>14.3}{bank:>20.3}{not_inlined:>26.3}",
+            backend.name()
+        );
     }
 
     let sine = SineTable::<f32>::new(2_048).expect("2048 points make a table");

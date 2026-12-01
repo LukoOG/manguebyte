@@ -100,10 +100,10 @@ over a range of inputs, linearly or with a four-point cubic, and
 `SineTable` at any phase. `LookupTransform::tanh` and `exp` are ready made.
 Reading allocates nothing and gives a finite value for every input, NaN
 included, and the same bits on every system; the ready-made tables hold the
-same bits too. Their largest errors, measured by the tests, are in the
-documentation of each: with 2 048 points a period the sine is within
-`1.3e-6` read linearly, and within `2.1e-7` (`f32`) or `2.1e-12` (`f64`)
-read with the cubic.
+same bits too. Their largest errors are in the documentation of each, with
+how the tests check them: with 2 048 points a period the sine, for phases
+from -2 to 2 turns, is within `1.3e-6` read linearly, and within `2.5e-7`
+(`f32`) or `2.1e-12` (`f64`) read with the cubic.
 
 ```rust
 use manguebyte_core::lookup::{LookupTransform, SineTable};

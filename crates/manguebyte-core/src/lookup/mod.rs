@@ -46,8 +46,12 @@
 //! so doubling the points of a table divides the error of `linear` by 4 and
 //! of `cubic` by 16, until rounding in the sample type is what is left: of the
 //! values and of the arithmetic between them, as an input is placed in the
-//! table in `f64`. The ready-made tables state what the tests measure of
-//! them.
+//! table in `f64`. The ready-made tables state the largest errors the tests
+//! hold them to. In `f32`, rounding is a large part of a cubic's error and
+//! varies from one input to the next, so those bounds were checked at every
+//! input in range, by a test run by name (`every_f32` in
+//! `tests/lookup.rs`); the tests that always run sweep the range and try the
+//! inputs where that one found each cubic furthest off.
 //!
 //! # Real time
 //!
@@ -330,13 +334,13 @@ impl<S: Sample> LookupTransform<S> {
     /// `TANH_LIMIT`, and its value there, within `8e-11` of 1 and -1,
     /// beyond. Allocates.
     ///
-    /// The largest difference from `tanh`, over every input, that the tests
-    /// measure with 4 096 points:
+    /// The largest difference from `tanh`, over every input but NaN, with
+    /// 4 096 points (how it is checked: [module documentation](self)):
     ///
     /// | | `f32` | `f64` |
     /// |---|---|---|
     /// | `linear` | below `3.4e-6` | below `3.4e-6` |
-    /// | `cubic` | below `2.5e-7` | below `1.2e-10` |
+    /// | `cubic` | below `3.0e-7` | below `1.2e-10` |
     ///
     /// # Errors
     ///
@@ -352,13 +356,13 @@ impl<S: Sample> LookupTransform<S> {
     /// The error is a proportion of the value: with the points `h` apart, `h`
     /// small against 1, `linear` is within about `h^2 / 8` of `e^x`,
     /// relatively, and `cubic` within about `h^4 / 24`, plus rounding. With
-    /// 1 024 points from -1 to 1 the largest difference the tests measure,
-    /// relative to `e^x`:
+    /// 1 024 points from -1 to 1 the largest difference over that range,
+    /// relative to `e^x` (how it is checked: [module documentation](self)):
     ///
     /// | | `f32` | `f64` |
     /// |---|---|---|
     /// | `linear` | below `6e-7` | below `4.8e-7` |
-    /// | `cubic` | below `3e-7` | below `6.2e-13` |
+    /// | `cubic` | below `4.0e-7` | below `6.2e-13` |
     ///
     /// For `2^x`, give the input times `ln 2`.
     ///
@@ -435,13 +439,13 @@ impl<S: Sample> LookupTransform<S> {
 /// reads the period it falls in, and the cosine of a phase is the sine a
 /// quarter of a turn later.
 ///
-/// The largest difference from the sine that the tests measure with 2 048
-/// points, for phases from -2 to 2 turns:
+/// The largest difference from the sine with 2 048 points, for phases from
+/// -2 to 2 turns (how it is checked: [module documentation](self)):
 ///
 /// | | `f32` | `f64` |
 /// |---|---|---|
 /// | [`linear`](Self::linear) | below `1.3e-6` | below `1.2e-6` |
-/// | [`cubic`](Self::cubic) | below `2.1e-7` | below `2.1e-12` |
+/// | [`cubic`](Self::cubic) | below `2.5e-7` | below `2.1e-12` |
 ///
 /// The table finds the place in the period in `f64`, so a phase far from
 /// zero costs no digits there; but an `f32` that far from zero has few

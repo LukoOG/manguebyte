@@ -38,7 +38,12 @@ impl Isa for ScalarIsa {
 /// A value exists only if the processor has the instructions of `I`: every
 /// constructor takes an `I`, which only [`Backend::dispatch`] makes after
 /// asking the processor, and everything else makes a register from
-/// registers. That is what makes the calls into [`Raw`] sound.
+/// registers. That is what makes the calls into [`Raw`] sound, **provided
+/// `R` is a register type of `I`**. The bounds do not say so: the
+/// `type F32` and `type F64` of each [`Isa`] implementation do, and they are
+/// the only places a `Reg<I, R>` is named, this module being private to the
+/// crate. A new one must pair an `I` only with types whose instructions it
+/// proves.
 #[derive(Clone, Copy)]
 pub struct Reg<I, R> {
     raw: R,
@@ -115,8 +120,12 @@ impl<I: Isa, R: Raw> Neg for Reg<I, R> {
 
 impl<I: Isa, R: Raw> Reg<I, R> {
     /// Checked when the code is compiled: the loads and stores below move
-    /// `R::LANES` elements to and from room for a register's lanes.
-    const WIDTH: () = assert!(R::LANES == <R::T as SimdSample>::LANES);
+    /// `R::LANES` elements to and from room for a register's lanes, and the
+    /// aligned ones from memory aligned to at least the size of `R`.
+    const WIDTH: () = assert!(
+        R::LANES == <R::T as SimdSample>::LANES
+            && size_of::<R>() <= align_of::<Aligned<<R::T as SimdSample>::Lanes>>()
+    );
 }
 
 impl<I: Isa, R: Raw> Register for Reg<I, R> {
@@ -126,15 +135,15 @@ impl<I: Isa, R: Raw> Register for Reg<I, R> {
 
     #[inline(always)]
     fn splat(_: I, value: R::T) -> Self {
-        // SAFETY: the argument of type `I` proves the processor has its
-        // instructions.
+        // SAFETY: the argument of type `I` proves the processor has the
+        // instructions of `I`, which are those of `R` (see `Reg`).
         Reg::new(unsafe { R::splat(value) })
     }
 
     #[inline(always)]
     fn from_array(_: I, lanes: <R::T as SimdSample>::Lanes) -> Self {
         let () = Self::WIDTH;
-        // SAFETY: the processor has the instructions, as in `splat`;
+        // SAFETY: the processor has the instructions of `R`, as in `splat`;
         // `lanes` holds `R::LANES` elements (`WIDTH`).
         Reg::new(unsafe { R::load(lanes.as_ref().as_ptr()) })
     }
@@ -143,8 +152,8 @@ impl<I: Isa, R: Raw> Register for Reg<I, R> {
     fn to_array(self) -> <R::T as SimdSample>::Lanes {
         let () = Self::WIDTH;
         let mut lanes = <R::T as SimdSample>::Lanes::default();
-        // SAFETY: `self` exists, so the processor has the instructions;
-        // `lanes` has room for `R::LANES` elements (`WIDTH`).
+        // SAFETY: `self` exists, so the processor has the instructions of
+        // `R` (see `Reg`); `lanes` has room for `R::LANES` elements (`WIDTH`).
         unsafe { self.raw.store(lanes.as_mut().as_mut_ptr()) };
         lanes
     }
@@ -153,8 +162,8 @@ impl<I: Isa, R: Raw> Register for Reg<I, R> {
     #[track_caller]
     fn load(_: I, src: &[R::T]) -> Self {
         let src = &src[..R::LANES];
-        // SAFETY: the processor has the instructions, as in `splat`; `src`
-        // is `R::LANES` elements long.
+        // SAFETY: the processor has the instructions of `R`, as in `splat`;
+        // `src` is `R::LANES` elements long.
         Reg::new(unsafe { R::load(src.as_ptr()) })
     }
 
@@ -162,16 +171,17 @@ impl<I: Isa, R: Raw> Register for Reg<I, R> {
     #[track_caller]
     fn store(self, dst: &mut [R::T]) {
         let dst = &mut dst[..R::LANES];
-        // SAFETY: `self` exists, so the processor has the instructions;
-        // `dst` is `R::LANES` elements long.
+        // SAFETY: `self` exists, so the processor has the instructions of
+        // `R` (see `Reg`); `dst` is `R::LANES` elements long.
         unsafe { self.raw.store(dst.as_mut_ptr()) }
     }
 
     #[inline(always)]
     fn load_aligned(_: I, src: &Aligned<<R::T as SimdSample>::Lanes>) -> Self {
         let () = Self::WIDTH;
-        // SAFETY: as in `from_array`; `Aligned` is aligned to 32 bytes and
-        // its contents start where it does (`repr(C)`).
+        // SAFETY: as in `from_array`; `Aligned` is aligned to 32 bytes, the
+        // size of every `R` here, and its contents start where it does
+        // (`repr(C)`).
         Reg::new(unsafe { R::load_aligned(src.0.as_ref().as_ptr()) })
     }
 

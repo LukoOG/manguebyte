@@ -26,11 +26,12 @@ pub trait Raw: Copy + Send + Sync + 'static {
     unsafe fn splat(x: Self::T) -> Self;
     /// Loads `LANES` elements from `p`, which need not be aligned.
     unsafe fn load(p: *const Self::T) -> Self;
-    /// Loads `LANES` elements from `p`, aligned to 32 bytes.
+    /// Loads `LANES` elements from `p`, aligned to `size_of::<Self>()`
+    /// bytes.
     unsafe fn load_aligned(p: *const Self::T) -> Self;
     /// Stores `LANES` elements at `p`, which need not be aligned.
     unsafe fn store(self, p: *mut Self::T);
-    /// Stores `LANES` elements at `p`, aligned to 32 bytes.
+    /// Stores `LANES` elements at `p`, aligned to `size_of::<Self>()` bytes.
     unsafe fn store_aligned(self, p: *mut Self::T);
 
     unsafe fn add(self, other: Self) -> Self;

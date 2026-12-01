@@ -54,6 +54,39 @@ fn a_recursive_loop_gives_the_same_bits_on_every_backend() {
     }
 }
 
+/// The tests above compare what the processor they run on has, so a machine
+/// without AVX passes them having compared less. This one says in the log
+/// which backends that is, past the harness's capture of a passing test, and
+/// fails if one the processor reports is not among them.
+#[test]
+fn the_backends_compared_are_all_the_processor_has() {
+    use std::io::Write;
+
+    let compared: Vec<Backend> = Backend::available().collect();
+    let names: Vec<&str> = compared.iter().map(|backend| backend.name()).collect();
+    writeln!(
+        std::io::stderr(),
+        "simd backends compared on this machine: {}",
+        names.join(", ")
+    )
+    .expect("the test's error stream takes a line");
+
+    let mut expected = vec![Backend::Scalar];
+    #[cfg(all(not(miri), any(target_arch = "x86", target_arch = "x86_64")))]
+    for (has, backend) in [
+        (std::arch::is_x86_feature_detected!("sse2"), Backend::Sse2),
+        (std::arch::is_x86_feature_detected!("avx"), Backend::Avx),
+        (std::arch::is_x86_feature_detected!("avx2"), Backend::Avx2),
+    ] {
+        if has {
+            expected.push(backend);
+        }
+    }
+    #[cfg(all(not(miri), target_arch = "aarch64", target_feature = "neon"))]
+    expected.push(Backend::Neon);
+    assert_eq!(compared, expected);
+}
+
 struct Which;
 
 impl Kernel for Which {

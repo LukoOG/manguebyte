@@ -37,11 +37,13 @@ break the API.
   any phase. `LookupTransform::tanh` and `exp` are ready made, from the
   crate's own functions. Every input reads a finite value (outside the
   range, an end; NaN, the start), and the same bits on every system, which
-  a fingerprint checks. Largest errors measured by the tests: the sine with
-  2 048 points within `1.3e-6` linearly, and within `2.1e-7` (`f32`) or
-  `2.1e-12` (`f64`) with the cubic; `tanh` with 4 096 points within
-  `3.4e-6` linearly, and within `2.5e-7` (`f32`) or `1.2e-10` (`f64`) with
-  the cubic. The documented bounds
+  a fingerprint checks. Largest errors: the sine with 2 048 points within
+  `1.3e-6` linearly (for phases from -2 to 2 turns), and within `2.5e-7`
+  (`f32`) or `2.1e-12` (`f64`) with the cubic; `tanh` with 4 096 points
+  within `3.4e-6` linearly, and within `3.0e-7` (`f32`) or `1.2e-10`
+  (`f64`) with the cubic. The `f32` figures were checked at every input in
+  range by a test run by name; the tests CI runs sweep the range and try
+  the worst inputs it found. The documented bounds
   (`h^2 / 8`, `3 h^4 / 128` and, at a table's ends, `h^4 / 24` times the
   derivative) are checked on a sine at four spacings.
 - `manguebyte` re-exports both.
