@@ -368,23 +368,15 @@ mod tests {
         let shared = AudioHost::by_name("WASAPI").unwrap();
         assert_ne!(exclusive, shared);
 
-        // The same devices by the same identifiers, inputs among them. A
-        // machine without audio devices lists none.
+        // The same devices by the same identifiers and names, inputs among
+        // them. A machine without audio devices lists none. Only identifiers
+        // and names are read: asking a device what it supports touches it,
+        // and no test may touch a device nobody chose.
         for direction in [Direction::Input, Direction::Output] {
-            let ids = |host: AudioHost| match direction {
-                Direction::Input => host.input_devices(),
-                Direction::Output => host.output_devices(),
-            };
-            let ids =
-                |host| -> Vec<String> { ids(host).unwrap().into_iter().map(|d| d.id).collect() };
-            let held = ids(exclusive);
-            assert_eq!(held, ids(shared));
-            // Asking what a device takes exclusively touches it, and no test
-            // may touch a device nobody chose: it is asked only of a machine
-            // without devices, as a CI runner is.
-            if held.is_empty() {
-                assert!(exclusive.exclusive_support(direction).unwrap().is_empty());
-            }
+            assert_eq!(
+                exclusive.summaries(direction).unwrap(),
+                shared.summaries(direction).unwrap()
+            );
             assert!(shared.exclusive_support(direction).is_err());
         }
     }

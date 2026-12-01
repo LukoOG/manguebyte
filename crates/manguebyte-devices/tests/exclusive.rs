@@ -12,9 +12,9 @@
 //! records is counted and never read, kept or played.
 //!
 //! A chosen device is looked up in the manager's list of names, which asks
-//! no device what it supports, and one whose name says UMC or Behringer, or
-//! cannot be read, is refused there. After that only the chosen devices are
-//! asked anything.
+//! no device what it supports, and one whose name says UMC or Behringer, is
+//! empty or cannot be read, is refused there. After that only the chosen
+//! devices are asked anything.
 
 #![cfg(windows)]
 
@@ -30,6 +30,16 @@ use manguebyte_devices::{
 fn alone() -> MutexGuard<'static, ()> {
     static DEVICES: Mutex<()> = Mutex::new(());
     DEVICES.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Whether a device of this name is one no test may touch.
+fn forbidden(name: &str) -> bool {
+    let name = name.trim().to_lowercase();
+    // "unknown device" stands for a name that could not be read.
+    name.is_empty()
+        || ["umc", "behringer", "unknown device"]
+            .iter()
+            .any(|part| name.contains(part))
 }
 
 /// The device `variable` names, as the host lists it, if it is set.
@@ -56,12 +66,8 @@ fn chosen(variable: &str, direction: Direction) -> Option<String> {
         .iter()
         .find(|device| device.id == id)
         .unwrap_or_else(|| panic!("{variable} names no {}: {id}", direction.as_str()));
-    let name = device.name.to_lowercase();
-    // "unknown device" stands for a name that could not be read.
     assert!(
-        !["umc", "behringer", "unknown device"]
-            .iter()
-            .any(|forbidden| name.contains(forbidden)),
+        !forbidden(&device.name),
         "{variable} names {:?}, which no test touches",
         device.name
     );
@@ -138,6 +144,21 @@ fn run(output: Option<String>, input: Option<String>) {
     let ran = blocks.load(Ordering::Relaxed);
     eprintln!("{ran} blocks, periods of up to {period} frames, in 0.3 s");
     assert!(ran > 3);
+}
+
+#[test]
+fn a_behringer_or_nameless_device_is_refused() {
+    for name in [
+        "Speakers (UMC404HD 192k)",
+        "Line (BEHRINGER USB WDM AUDIO)",
+        "umc202hd",
+        "unknown device",
+        "",
+        "  ",
+    ] {
+        assert!(forbidden(name), "{name:?}");
+    }
+    assert!(!forbidden("Speakers (Realtek(R) Audio)"));
 }
 
 #[test]
