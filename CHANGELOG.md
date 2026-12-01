@@ -20,8 +20,9 @@ break the API.
   `PutImage`, answers exposes from its back buffer, reports the pointer, the
   wheel, keys with the text they type and the keyboard's focus, takes its
   scale from `Xft.dpi`, and sends keys and wheel notches the handler does not
-  use on to the parent. Tested against `Xvfb` in the `Window probe (X11)`
-  job.
+  use on to the parent. A key held when its release may go elsewhere (the
+  keyboard moving or being grabbed by another client) is reported released.
+  Tested against `Xvfb` in the `Window probe (X11)` job.
 - Application windows on X11 (part 4). `App::new` now works on Linux, on the
   X server `DISPLAY` names (it was `WindowError::Unsupported`), and
   `App::open_window` makes top-level windows with a title, size limits and a
