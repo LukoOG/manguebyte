@@ -6,7 +6,9 @@ This rule comes before every other one, for people and for every agent and
 sub-session.
 
 - **Clean up after every build or test run you finish.** Run `cargo clean`
-  (or delete `target/`) in each folder or worktree you built in. A worktree's
+  (or delete `target/`) in each folder or worktree you built in, as
+  long as no other session or build is using that `target/` at that
+  moment. If one may be, leave it to whoever is building there and say so. A worktree's
   `target/` here reaches 20 GB.
 - **Build lean while you work:**
   `export CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=line-tables-only`.
