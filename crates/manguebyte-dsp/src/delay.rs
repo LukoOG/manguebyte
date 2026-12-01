@@ -154,7 +154,7 @@ impl<S: Sample> DelayLine<S> {
     /// A delay between two samples is interpolated linearly, whichever
     /// interpolation the line is set to.
     ///
-    /// `delay` is clamped to `1.0..=max_delay`. A Nan delay reads the most recent value.
+    /// `delay` is clamped to `1.0..=max_delay`. A NaN delay reads the most recent value.
     #[inline]
     pub fn read(&self, delay: f64) -> S {
         let delay = limit(delay, 1.0, self.max_delay.max(1) as f64);
@@ -327,7 +327,7 @@ impl<S: Sample> Delay<S> {
         }
     }
 
-    /// Sets the delay time in seconds, clamped to the maximum. a Nan sets the shortest time
+    /// Sets the delay time in seconds, clamped to the maximum. a NaN sets the shortest time.
     pub fn set_time(&mut self, seconds: f64) {
         self.time_seconds = limit(seconds, 0.0, self.max_seconds);
     }

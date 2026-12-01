@@ -158,7 +158,7 @@ Each item is scored from 1 to 5 on three axes:
 | A build without the audio backend was never exercised | CI builds and tests the facade with `--no-default-features` |
 | `ParamSmoother` in `f32` stalled short of its target on long exponential ramps and never reported finishing | State is kept in `f64`; a regression test covers a two-second ramp at 96 kHz |
 | Device code duplicated an eleven-arm match per stream direction | One `with_sample_type!` macro shared by output, input and duplex |
-| Both `DelayLine::read` and `Delay::set_time` passed a NaN delay through; the newer read methods treat it as the shortest delay | Both use `limit`, as the newer read methods do: a Nan reads the most recent samples and sets the shortest time; `set_feedback` and `set_mix` likewise turn a NaN into 0 (issue #23) |
+| Both `DelayLine::read` and `Delay::set_time` passed a NaN delay through; the newer read methods treat it as the shortest delay | Both use `limit`, as the newer read methods do: A NaN reads the most recent samples and sets the shortest time. `set_feedback` and `set_mix` likewise turn a NaN into 0 (issue #23) |
 
 ## Remediation plan
 
