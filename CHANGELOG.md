@@ -68,19 +68,99 @@ of a run no budget touched.
 - A block in which a budget cuts voices spends more than it, by what their
   fades cost.
 
+### Core
+
+- `simd`: a SIMD register type for processors to vectorise their own loops
+  with (ADR 0029). A loop is a `Kernel`, generic over the instruction set
+  `Isa`; `simd::dispatch` and `Backend::dispatch` run it compiled for
+  `Backend`'s SSE2, AVX, AVX2, NEON, WebAssembly SIMD or scalar code,
+  without `unsafe` in the caller. A `Register` is 256 bits on every backend
+  (8 `f32` or 4 `f64`): the four operations, `add_product` (a product then
+  a sum, never fused), `sqrt`, `abs`, negation, `min`, `max` and `clamp`
+  (defined as `a < b ? a : b`, so a NaN clamps to the low bound),
+  comparisons giving a `Mask` that combines and selects, unaligned,
+  `Aligned` and partial loads and stores, `splat`, and reductions across the
+  lanes in a fixed order. Nothing allocates. The tests compare every
+  operation, on every backend of the machine, with plain Rust bit for bit
+  (any NaN standing for any other where arithmetic made it), over every pair
+  of a set of special values and thousands of random registers, and a
+  recursive loop likewise; CI runs them on x86-64 and AArch64, and in
+  WebAssembly with `simd128` through the `simd_register_wasm` example.
+  While subnormals are flushed (`NoDenormals`), `min`, `max` and what is
+  built on them may give a subnormal operand back as zero on some backends,
+  which the tests allow for there and nowhere else. `run`
+  must be marked `#[inline(always)]`, or on AVX it may run many times
+  slower.
+- `lookup`: lookup tables, built off the audio thread and read without
+  allocating. `LookupTable` reads at a fractional index, `LookupTransform`
+  a function over a range of inputs, linearly or with a four-point Lagrange
+  cubic, sample by sample or a block in place; `SineTable` reads a period at
+  any phase. `LookupTransform::tanh` and `exp` are ready made, from the
+  crate's own functions. Every input reads a finite value (outside the
+  range, an end; NaN, the start), and the same bits on every system, which
+  a fingerprint checks. Largest errors: the sine with 2 048 points within
+  `1.3e-6` linearly (for phases from -2 to 2 turns), and within `2.5e-7`
+  (`f32`) or `2.1e-12` (`f64`) with the cubic; `tanh` with 4 096 points
+  within `3.4e-6` linearly, and within `3.0e-7` (`f32`) or `1.2e-10`
+  (`f64`) with the cubic. The `f32` figures were checked at every input in
+  range by a test run by name; the tests CI runs sweep the range and try
+  the worst inputs it found. The documented bounds
+  (`h^2 / 8`, `3 h^4 / 128` and, at a table's ends, `h^4 / 24` times the
+  derivative) are checked on a sine at four spacings.
+- `manguebyte` re-exports both.
+
+### Windows on Linux
+
+- X11 child windows in `manguebyte-window`
+  ([ADR 0028](docs/adr/0028-macos-and-x11-windows.md), part 1). On Linux,
+  `Window::open_with_context`, new, makes a window inside a host's X window
+  and drives it from the host's loop: the connection's descriptor
+  (`EditorContext::watch_fd`), or a 16 ms timer where the host watches none,
+  and the host's timers for the window's. It has no thread of its own and
+  refuses to open where the host offers neither. It speaks the protocol
+  through `x11rb` in pure Rust (neither `libX11` nor `libxcb`), presents with
+  `PutImage`, answers exposes from its back buffer, reports the pointer, the
+  wheel, keys with the text they type and the keyboard's focus, takes its
+  scale from `Xft.dpi`, and sends keys and wheel notches the handler does not
+  use on to the parent. A key held when its release may go elsewhere (the
+  keyboard moving or being grabbed by another client) is reported released.
+  Tested against `Xvfb` in the `Window probe (X11)` job.
+- The plugin wrappers and `manguebyte-gui` do not open editors on Linux yet
+  (part 3), and there are no X11 application windows, clipboard, file dialogs
+  or drops ([TECH_DEBT](docs/TECH_DEBT.md) item 124).
+- `WindowError` has two new variants, `NoHostLoop` and `Unavailable`.
+
 ### Devices
 
 - WASAPI's exclusive mode, as a host of its own: `"WASAPI exclusive"`
   (`manguebyte_devices::WASAPI_EXCLUSIVE`) follows WASAPI in
-  `audio_hosts` on Windows, with the same output devices by the same
+  `audio_hosts` on Windows, with the same devices by the same
   identifiers, so a saved setup moves between the two by its `host` line.
-  A device plays for this program alone, without the Windows mixer, on a
+  A device serves this program alone, without the Windows mixer, on a
   period down to its shortest (3 ms on the development machine's Realtek
-  output, where shared mode adds about 10 ms of its own); the buffer sizes
-  offered start there. Output only. Drivers that refuse it, Windows'
-  Bluetooth audio among them, are reported, not worked around.
+  output, where shared mode adds about 10 ms of its own; output ran in #50
+  and has not been re-run since #55); the buffer sizes offered start there.
+  Drivers that refuse it, Windows' Bluetooth audio among them, are reported,
+  not worked around.
+- Input and duplex in that host: an input alone, or an input and an output
+  on one callback, each device on its own stream and thread, joined by the
+  bridge that `DuplexStream` uses, which follows the drift between the two
+  clocks. An input that will not open leaves the output running
+  (`Fallback::InputDropped`). The host describes a device by the channel
+  counts and rates it takes exclusively, and a channel count the settings
+  do not name is one it takes. `AudioHost::exclusive_support` lists each
+  device with what it takes, or why it cannot be held (`ExclusiveRefusal`).
+  The callback is told no latencies. A saved setup that names this host and
+  an input now takes that input exclusively: before, the host had no inputs.
+  Tested in CI with stand-ins for the devices; capture and duplex have not
+  yet run on a real device (TECH_DEBT item 123).
 - `manguebyte-wasapi`, a new crate: the COM calls behind that host, which
-  `manguebyte-devices` cannot make since it forbids `unsafe`.
+  `manguebyte-devices` cannot make since it forbids `unsafe`. `start` plays
+  an output and `start_capture` records an input, once a period. A period the
+  driver has no buffer for (`AUDCLNT_E_BUFFER_ERROR`) is passed over, an
+  input being handed silence marked as a discontinuity; a stream stops after
+  about a second of them, or when its callback panics
+  (`Error::CallbackPanicked`), and says so.
 
 ## [0.2.0] - 2026-11-12
 

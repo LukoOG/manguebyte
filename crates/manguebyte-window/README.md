@@ -31,10 +31,14 @@ Documentation: <https://docs.rs/manguebyte-window>
   "Animation effects" setting), which the interface follows (ADR 0011).
 
 Backends: Win32 (ADR 0007 and ADR 0010 say what it does and does not do
-to a process), headless, and macOS for child windows only (ADR 0028): an
-`NSView` inside a host's view, with no application windows, clipboard, file
-dialogs or drops yet; the `macos` module's documentation says what it does.
-Linux is not built yet.
+to a process), child windows on macOS and on Linux, and headless. Both child
+backends (ADR 0028) are for editors in a host's window and have no
+application windows, clipboard, file dialogs or drops yet, and the plugin
+formats do not open editors with them yet. On macOS (part 2) an `NSView` goes
+inside a host's view, driven by the host's loop; the `macos` module's
+documentation says what it does. On Linux (part 1) `Window::open_with_context`
+makes an X11 window driven by the host's loop, in pure Rust (neither libX11
+nor libxcb).
 
 ## Licence
 
