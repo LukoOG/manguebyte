@@ -780,6 +780,7 @@ dependencies = [
  "manguebyte-ui",
  "manguebyte-vst3",
  "manguebyte-window",
+ "x11rb",
 ]
 
 [[package]]

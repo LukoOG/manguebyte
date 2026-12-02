@@ -125,9 +125,26 @@ of a run no budget touched.
   use on to the parent. A key held when its release may go elsewhere (the
   keyboard moving or being grabbed by another client) is reported released.
   Tested against `Xvfb` in the `Window probe (X11)` job.
-- The plugin wrappers and `manguebyte-gui` do not open editors on Linux yet
-  (part 3), and there are no X11 application windows, clipboard, file dialogs
-  or drops ([TECH_DEBT](docs/TECH_DEBT.md) item 124).
+- Application windows on X11 (part 4). `App::new` now works on Linux, on the
+  X server `DISPLAY` names (it was `WindowError::Unsupported`), and
+  `App::open_window` makes top-level windows with a title, size limits and a
+  close request the application answers (`WM_DELETE_WINDOW`), which keep
+  their logical size when `Xft.dpi` changes. `App::run` waits with `poll` for
+  the server and for the timers of the windows and of the application, with
+  no thread and no static. Application windows have the clipboard
+  (`CLIPBOARD`, large text in pieces both ways) and take files and text
+  dragged from other programs (XDND). `Window::set_icon`, new, gives one an
+  icon (`_NET_WM_ICON`), at most `MAX_ICON_SIDE` on a side; on Win32 it
+  answers `WindowError::Unavailable`. The interface glue's
+  `open_app_window` and `Editor::open_in_app` open on them, so a standalone
+  program shows its interface on Linux. Tested against `Xvfb`, with no
+  window manager, in the `Window probe (X11)` job; what the test plays (the
+  window manager, other programs' clipboard and drags) has not been tried
+  with real ones.
+- The plugin wrappers and `manguebyte-gui` do not open editors in hosts on
+  Linux yet (part 3), there are no file dialogs (part 6), and child windows
+  have no clipboard or drops ([TECH_DEBT](docs/TECH_DEBT.md) items 124 and
+  127).
 - `WindowError` has two new variants, `NoHostLoop` and `Unavailable`.
 
 ### Devices
